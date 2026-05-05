@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Separate Chaining — Hash Table Visualizer</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ─── CSS Variables ─────────────────────────────────────────── */
+  :root {
+    --bg: #080c14;
+    --surface: rgba(255,255,255,0.04);
+    --surface2: rgba(255,255,255,0.07);
+    --border: rgba(255,255,255,0.09);
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --accent: #3b82f6;      /* blue  – normal */
+    --active: #f59e0b;      /* amber – traversal */
+    --found: #22c55e;       /* green – found */
+    --error: #ef4444;       /* red   – error */
+    --node-bg: #1a2236;
+    --node-border: #2a3a5c;
+    --bucket-bg: rgba(30,45,80,0.5);
+    --bucket-border: rgba(59,130,246,0.25);
+    --glow-blue: 0 0 12px rgba(59,130,246,0.6);
+    --glow-amber: 0 0 14px rgba(245,158,11,0.7);
+    --glow-green: 0 0 14px rgba(34,197,94,0.7);
+    --glow-red: 0 0 14px rgba(239,68,68,0.7);
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-display: 'Syne', sans-serif;
+    --speed: 1;
+  }
+
+  /* ─── Reset & Base ──────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 15px; scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 20% 0%, rgba(59,130,246,0.07) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 40% at 80% 100%, rgba(139,92,246,0.06) 0%, transparent 60%);
+  }
+
+  /* ─── Grid Overlay ──────────────────────────────────────────── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.012) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.012) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  /* ─── Layout ────────────────────────────────────────────────── */
+  .container {
+    position: relative; z-index: 1;
+    max-width: 1400px; margin: 0 auto;
+    padding: 2rem 1.5rem;
+  }
+
+  /* ─── Header ────────────────────────────────────────────────── */
+  header {
+    text-align: center; margin-bottom: 2.5rem;
+  }
+  header .tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.7rem; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--accent);
+    border: 1px solid rgba(59,130,246,0.3);
+    padding: 0.3rem 0.9rem; border-radius: 2rem;
+    margin-bottom: 1rem;
+    background: rgba(59,130,246,0.05);
+  }
+  header h1 {
+    font-family: var(--font-display);
+    font-size: clamp(1.8rem, 4vw, 3rem);
+    font-weight: 800;
+    background: linear-gradient(135deg, #e0e8ff 0%, #93c5fd 50%, #818cf8 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.1; letter-spacing: -0.02em;
+  }
+  header p {
+    margin-top: 0.6rem; color: var(--muted); font-size: 0.85rem;
+  }
+
+  /* ─── Main Grid ─────────────────────────────────────────────── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 1.5rem;
+    align-items: start;
+  }
+  @media (max-width: 1100px) { .main-grid { grid-template-columns: 1fr; } }
+
+  /* ─── Panel Base ────────────────────────────────────────────── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    backdrop-filter: blur(20px);
+    padding: 1.4rem;
+  }
+  .panel-title {
+    font-family: var(--font-display);
+    font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: 1.1rem;
+    display: flex; align-items: center; gap: 0.5rem;
+  }
+  .panel-title::before {
+    content: ''; display: block;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: var(--glow-blue);
+  }
+
+  /* ─── Controls ──────────────────────────────────────────────── */
+  .controls-bar {
+    display: flex; flex-wrap: wrap; gap: 0.8rem;
+    align-items: flex-end; margin-bottom: 1.5rem;
+  }
+  .control-group { display: flex; flex-direction: column; gap: 0.35rem; }
+  .control-group label {
+    font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  input[type="number"], input[type="text"], select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.88rem;
+    padding: 0.5rem 0.8rem;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    min-width: 90px;
+  }
+  input:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
+  }
+  input[type="number"] { width: 70px; }
+  input[type="text"] { width: 110px; }
+
+  .btn {
+    font-family: var(--font-mono);
+    font-size: 0.82rem; font-weight: 600;
+    letter-spacing: 0.04em;
+    border: none; border-radius: 8px;
+    padding: 0.52rem 1.1rem;
+    cursor: pointer;
+    transition: all 0.18s;
+    position: relative; overflow: hidden;
+    white-space: nowrap;
+  }
+  .btn::after {
+    content: ''; position: absolute; inset: 0;
+    background: rgba(255,255,255,0.08);
+    opacity: 0; transition: opacity 0.15s;
+  }
+  .btn:hover::after { opacity: 1; }
+  .btn:active { transform: scale(0.97); }
+  .btn-blue  { background: rgba(59,130,246,0.2); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35); }
+  .btn-blue:hover { background: rgba(59,130,246,0.32); box-shadow: var(--glow-blue); }
+  .btn-green { background: rgba(34,197,94,0.15);  color: #86efac; border: 1px solid rgba(34,197,94,0.3); }
+  .btn-green:hover { background: rgba(34,197,94,0.28); box-shadow: var(--glow-green); }
+  .btn-red   { background: rgba(239,68,68,0.15);  color: #fca5a5; border: 1px solid rgba(239,68,68,0.3); }
+  .btn-red:hover { background: rgba(239,68,68,0.28); box-shadow: var(--glow-red); }
+  .btn-ghost { background: var(--surface2); color: var(--muted); border: 1px solid var(--border); }
+  .btn-ghost:hover { color: var(--text); border-color: rgba(255,255,255,0.2); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
+
+  /* ─── Stats Bar ─────────────────────────────────────────────── */
+  .stats-bar {
+    display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.4rem;
+  }
+  .stat {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.5rem 1rem;
+    display: flex; flex-direction: column; gap: 0.15rem;
+  }
+  .stat-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+  .stat-value { font-family: var(--font-display); font-size: 1.1rem; font-weight: 700; color: var(--text); }
+  #lf-bar-wrap {
+    background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 0.5rem 1rem; flex: 1; min-width: 160px;
+    display: flex; flex-direction: column; gap: 0.4rem;
+  }
+  #lf-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+  #lf-bar-bg {
+    height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden;
+  }
+  #lf-bar {
+    height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #818cf8);
+    border-radius: 3px; transition: width 0.4s ease, background 0.4s;
+  }
+  #lf-value { font-size: 0.72rem; color: var(--text); }
+
+  /* ─── Hash Table Visualization ───────────────────────────────── */
+  #table-wrap {
+    position: relative;
+    overflow-x: auto;
+    padding-bottom: 1rem;
+  }
+  #hash-table {
+    display: flex;
+    gap: 10px;
+    min-width: max-content;
+    padding: 1rem 0.5rem;
+    align-items: flex-start;
+  }
+
+  .bucket-col {
+    display: flex; flex-direction: column; align-items: center; gap: 0;
+    min-width: 72px;
+  }
+  .bucket-index {
+    font-size: 0.65rem; color: var(--muted); letter-spacing: 0.05em;
+    margin-bottom: 4px;
+  }
+  .bucket-box {
+    width: 68px; min-height: 56px;
+    background: var(--bucket-bg);
+    border: 1px solid var(--bucket-border);
+    border-radius: 10px;
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center;
+    padding: 6px 4px;
+    transition: border-color 0.3s, box-shadow 0.3s, background 0.3s;
+    position: relative;
+  }
+  .bucket-box.highlight {
+    border-color: var(--active);
+    box-shadow: 0 0 0 2px rgba(245,158,11,0.2), var(--glow-amber);
+    background: rgba(245,158,11,0.06);
+  }
+  .bucket-box.found {
+    border-color: var(--found);
+    box-shadow: 0 0 0 2px rgba(34,197,94,0.2), var(--glow-green);
+    background: rgba(34,197,94,0.06);
+  }
+  .bucket-null {
+    font-size: 0.68rem; color: rgba(255,255,255,0.15);
+    font-style: italic;
+  }
+
+  /* Chain row below bucket */
+  .chain-row {
+    display: flex; align-items: center;
+    margin-top: 8px; flex-wrap: nowrap;
+  }
+
+  /* ─── Nodes ─────────────────────────────────────────────────── */
+  .node {
+    width: 56px; height: 38px;
+    background: var(--node-bg);
+    border: 1.5px solid var(--node-border);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.82rem; font-weight: 600; color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.25s, box-shadow 0.25s, background 0.25s, transform 0.25s, opacity 0.35s;
+    flex-shrink: 0;
+    position: relative;
+    animation: nodeEnter 0.35s ease;
+  }
+  @keyframes nodeEnter {
+    from { opacity: 0; transform: scale(0.5) translateY(-10px); }
+    to   { opacity: 1; transform: scale(1)   translateY(0); }
+  }
+  .node:hover { border-color: var(--accent); box-shadow: var(--glow-blue); transform: translateY(-2px); }
+  .node.active {
+    border-color: var(--active);
+    box-shadow: var(--glow-amber);
+    background: rgba(245,158,11,0.1);
+    animation: pulse-amber 0.6s ease infinite alternate;
+  }
+  .node.found-node {
+    border-color: var(--found);
+    box-shadow: var(--glow-green);
+    background: rgba(34,197,94,0.12);
+    animation: pulse-green 0.5s ease infinite alternate;
+  }
+  .node.error-node {
+    border-color: var(--error);
+    box-shadow: var(--glow-red);
+    background: rgba(239,68,68,0.1);
+  }
+  .node.deleting {
+    animation: fadeOut 0.45s ease forwards;
+  }
+  @keyframes pulse-amber {
+    from { box-shadow: 0 0 6px rgba(245,158,11,0.4); }
+    to   { box-shadow: 0 0 22px rgba(245,158,11,0.9); }
+  }
+  @keyframes pulse-green {
+    from { box-shadow: 0 0 6px rgba(34,197,94,0.4); }
+    to   { box-shadow: 0 0 22px rgba(34,197,94,0.9); }
+  }
+  @keyframes fadeOut {
+    0%   { opacity: 1; transform: scale(1); }
+    60%  { opacity: 0.5; transform: scale(1.1); filter: blur(0px); }
+    100% { opacity: 0; transform: scale(0.3); filter: blur(4px); }
+  }
+
+  /* ─── Arrows ────────────────────────────────────────────────── */
+  .arrow {
+    display: flex; align-items: center;
+    margin: 0 2px; flex-shrink: 0;
+    opacity: 0; animation: arrowIn 0.3s ease 0.2s forwards;
+  }
+  @keyframes arrowIn {
+    from { opacity: 0; transform: scaleX(0); }
+    to   { opacity: 1; transform: scaleX(1); }
+  }
+  .arrow svg { display: block; }
+
+  /* ─── Flying Node ────────────────────────────────────────────── */
+  #flying-node {
+    position: fixed;
+    width: 56px; height: 38px;
+    background: rgba(59,130,246,0.2);
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 0.82rem; font-weight: 600; color: #93c5fd;
+    box-shadow: var(--glow-blue);
+    pointer-events: none; z-index: 9999;
+    display: none;
+    transition: top 0.5s cubic-bezier(.4,0,.2,1), left 0.5s cubic-bezier(.4,0,.2,1), opacity 0.3s;
+  }
+
+  /* ─── Log / Explanation Panel ───────────────────────────────── */
+  #log {
+    display: flex; flex-direction: column; gap: 0.45rem;
+    max-height: 240px; overflow-y: auto;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  .log-entry {
+    font-size: 0.77rem; line-height: 1.5;
+    padding: 0.45rem 0.7rem;
+    border-radius: 7px;
+    border-left: 3px solid transparent;
+    background: var(--surface2);
+    animation: logIn 0.25s ease;
+    color: var(--muted);
+  }
+  @keyframes logIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+  .log-entry.info  { border-left-color: var(--accent); color: #bfdbfe; }
+  .log-entry.warn  { border-left-color: var(--active); color: #fde68a; }
+  .log-entry.ok    { border-left-color: var(--found);  color: #bbf7d0; }
+  .log-entry.err   { border-left-color: var(--error);  color: #fecaca; }
+
+  /* ─── Pseudocode Panel ───────────────────────────────────────── */
+  #pseudocode {
+    font-size: 0.73rem; line-height: 1.8;
+    color: var(--muted);
+    white-space: pre;
+  }
+  #pseudocode .hl { color: var(--active); font-weight: 600; }
+
+  /* ─── Color Legend ───────────────────────────────────────────── */
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 0.6rem;
+    margin-top: 0.5rem;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 0.4rem;
+    font-size: 0.68rem; color: var(--muted);
+  }
+  .legend-dot {
+    width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0;
+  }
+
+  /* ─── Speed / Size Controls ──────────────────────────────────── */
+  .inline-range {
+    -webkit-appearance: none; appearance: none;
+    height: 4px; border-radius: 2px;
+    background: var(--border);
+    outline: none; cursor: pointer;
+    accent-color: var(--accent);
+  }
+
+  /* ─── Notification Toast ─────────────────────────────────────── */
+  #toast {
+    position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--surface2); border: 1px solid var(--border);
+    backdrop-filter: blur(20px);
+    border-radius: 12px; padding: 0.7rem 1.4rem;
+    font-size: 0.82rem;
+    opacity: 0; pointer-events: none;
+    transition: all 0.3s; z-index: 10000;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .right-col { display: flex; flex-direction: column; gap: 1.2rem; }
+
+  hr.sep {
+    border: none; border-top: 1px solid var(--border);
+    margin: 0.6rem 0;
+  }
+
+  /* ─── Scrollbar ──────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div id="flying-node"></div>
+<div id="toast"></div>
+
+<div class="container">
+
+  <!-- Header -->
+  <header>
+    <div class="tag">Data Structures · Hashing</div>
+    <h1>Separate Chaining Visualizer</h1>
+    <p>Interactive hash table with animated insert, search & delete operations</p>
+  </header>
+
+  <!-- Controls Bar -->
+  <div class="panel" style="margin-bottom:1.2rem;">
+    <div class="controls-bar">
+      <div class="control-group">
+        <label>Key (integer)</label>
+        <input type="text" id="key-input" placeholder="e.g. 42" maxlength="6">
+      </div>
+      <div class="control-group">
+        <label>&nbsp;</label>
+        <div style="display:flex;gap:0.5rem;">
+          <button class="btn btn-blue"  id="btn-insert">↓ Insert</button>
+          <button class="btn btn-green" id="btn-search">⌕ Search</button>
+          <button class="btn btn-red"   id="btn-delete">✕ Delete</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <label>Table Size</label>
+        <div style="display:flex;gap:0.4rem;align-items:center;">
+          <input type="number" id="size-input" value="7" min="3" max="20">
+          <button class="btn btn-ghost" id="btn-resize">Apply</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <label>Hash Function</label>
+        <select id="hash-select">
+          <option value="mod">key % size</option>
+          <option value="djb2">DJB2 variant</option>
+          <option value="fold">Digit folding</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label>Speed</label>
+        <select id="speed-select">
+          <option value="2">Slow (2×)</option>
+          <option value="1" selected>Normal (1×)</option>
+          <option value="0.4">Fast (0.4×)</option>
+          <option value="0.1">Turbo</option>
+        </select>
+      </div>
+      <div class="control-group">
+        <label>&nbsp;</label>
+        <button class="btn btn-ghost" id="btn-reset">⟳ Reset</button>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats-bar">
+      <div class="stat"><span class="stat-label">Keys</span><span class="stat-value" id="stat-keys">0</span></div>
+      <div class="stat"><span class="stat-label">Buckets</span><span class="stat-value" id="stat-buckets">7</span></div>
+      <div class="stat"><span class="stat-label">Collisions</span><span class="stat-value" id="stat-col">0</span></div>
+      <div class="stat"><span class="stat-label">Max Chain</span><span class="stat-value" id="stat-chain">0</span></div>
+      <div id="lf-bar-wrap">
+        <span id="lf-label">Load Factor (keys/size)</span>
+        <div id="lf-bar-bg"><div id="lf-bar"></div></div>
+        <span id="lf-value">0.00</span>
+      </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6;box-shadow:0 0 6px #3b82f6;"></div>Normal</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f59e0b;box-shadow:0 0 6px #f59e0b;"></div>Active Traversal</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#22c55e;box-shadow:0 0 6px #22c55e;"></div>Found / Inserted</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ef4444;box-shadow:0 0 6px #ef4444;"></div>Error / Not Found</div>
+    </div>
+  </div>
+
+  <!-- Main Grid -->
+  <div class="main-grid">
+
+    <!-- Left: Hash Table -->
+    <div>
+      <div class="panel">
+        <div class="panel-title">Hash Table Visualization</div>
+        <div id="table-wrap">
+          <div id="hash-table"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Log + Pseudocode -->
+    <div class="right-col">
+      <div class="panel">
+        <div class="panel-title">Live Explanation</div>
+        <div id="log"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Pseudocode</div>
+        <pre id="pseudocode">— select an operation —</pre>
+      </div>
+    </div>
+
+  </div><!-- /main-grid -->
+
+</div><!-- /container -->
+
+<script>
+/* ================================================================
+   SEPARATE CHAINING HASH TABLE VISUALIZER
+   ================================================================ */
+
+// ── State ──────────────────────────────────────────────────────
+let TABLE_SIZE = 7;
+let table = [];          // table[i] = array of integer keys
+let totalKeys = 0;
+let totalCollisions = 0;
+let busy = false;        // prevent concurrent animations
+
+// ── Speed helper ───────────────────────────────────────────────
+const speedSel = document.getElementById('speed-select');
+function delay(ms) {
+  return new Promise(r => setTimeout(r, ms * parseFloat(speedSel.value)));
+}
+
+// ── Hash functions ─────────────────────────────────────────────
+/**
+ * hashFunction(key) → bucket index
+ * Supports three strategies selectable by the user.
+ */
+function hashFunction(key) {
+  const k = parseInt(key);
+  const fn = document.getElementById('hash-select').value;
+  if (fn === 'mod') {
+    return ((k % TABLE_SIZE) + TABLE_SIZE) % TABLE_SIZE;
+  } else if (fn === 'djb2') {
+    // DJB2-inspired: mix digits
+    const s = String(Math.abs(k));
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return ((h % TABLE_SIZE) + TABLE_SIZE) % TABLE_SIZE;
+  } else {
+    // Digit folding: sum pairs of digits
+    const s = String(Math.abs(k)).padStart(6, '0');
+    let sum = 0;
+    for (let i = 0; i < s.length; i += 2) sum += parseInt(s.slice(i, i+2));
+    return sum % TABLE_SIZE;
+  }
+}
+
+function hashStepString(key) {
+  const fn = document.getElementById('hash-select').value;
+  const k = parseInt(key);
+  if (fn === 'mod') return `${k} % ${TABLE_SIZE} = ${hashFunction(key)}`;
+  if (fn === 'djb2') return `djb2(${k}) % ${TABLE_SIZE} = ${hashFunction(key)}`;
+  return `fold(${k}) % ${TABLE_SIZE} = ${hashFunction(key)}`;
+}
+
+// ── Init ───────────────────────────────────────────────────────
+function initTable(size) {
+  TABLE_SIZE = size;
+  table = Array.from({ length: size }, () => []);
+  totalKeys = 0;
+  totalCollisions = 0;
+  renderTable();
+  updateStats();
+  clearLog();
+  log('info', `Hash table initialised — size ${size}, function: ${document.getElementById('hash-select').value}`);
+}
+
+// ── Render ─────────────────────────────────────────────────────
+/**
+ * renderTable() — full re-draw of all buckets and chains
+ */
+function renderTable() {
+  const ht = document.getElementById('hash-table');
+  ht.innerHTML = '';
+  for (let i = 0; i < TABLE_SIZE; i++) {
+    const col = document.createElement('div');
+    col.className = 'bucket-col';
+    col.id = `col-${i}`;
+
+    const idx = document.createElement('div');
+    idx.className = 'bucket-index';
+    idx.textContent = `[${i}]`;
+
+    const box = document.createElement('div');
+    box.className = 'bucket-box';
+    box.id = `bucket-${i}`;
+
+    const empty = document.createElement('div');
+    empty.className = 'bucket-null';
+    empty.textContent = 'NULL';
+    empty.id = `null-${i}`;
+    if (table[i].length > 0) empty.style.display = 'none';
+    box.appendChild(empty);
+
+    const chainRow = document.createElement('div');
+    chainRow.className = 'chain-row';
+    chainRow.id = `chain-${i}`;
+
+    // Build existing chain
+    table[i].forEach((key, j) => {
+      if (j > 0) chainRow.appendChild(makeArrow());
+      chainRow.appendChild(makeNode(key, i, j));
+    });
+
+    col.appendChild(idx);
+    col.appendChild(box);
+    col.appendChild(chainRow);
+    ht.appendChild(col);
+  }
+}
+
+function makeNode(key, bucketIdx, chainIdx) {
+  const n = document.createElement('div');
+  n.className = 'node';
+  n.id = `node-${bucketIdx}-${chainIdx}`;
+  n.dataset.key = key;
+  n.dataset.bucket = bucketIdx;
+  n.dataset.chain = chainIdx;
+  n.textContent = key;
+  return n;
+}
+
+function makeArrow() {
+  const w = document.createElement('div');
+  w.className = 'arrow';
+  w.innerHTML = `<svg width="22" height="14" viewBox="0 0 22 14">
+    <line x1="2" y1="7" x2="16" y2="7" stroke="#3b82f6" stroke-width="1.5"/>
+    <polygon points="14,3 22,7 14,11" fill="#3b82f6"/>
+  </svg>`;
+  return w;
+}
+
+// ── Insert ─────────────────────────────────────────────────────
+/**
+ * insertKey(key) — animates flying node → bucket → chain append
+ */
+async function insertKey(key) {
+  if (busy) return;
+  const k = parseInt(key);
+  if (isNaN(k)) { showToast('Enter a valid integer key'); return; }
+
+  busy = true;
+  disableButtons(true);
+  showPseudo('insert');
+
+  const bucket = hashFunction(k);
+  const isCollision = table[bucket].length > 0;
+
+  log('info', `Hashing key ${k} → ${hashStepString(k)}`);
+  await delay(300);
+
+  // Animate flying node from input box to bucket
+  await flyNode(k, bucket);
+
+  // Highlight bucket
+  await highlightBucket(bucket, 'highlight');
+  await delay(200);
+
+  if (isCollision) {
+    totalCollisions++;
+    log('warn', `Collision at bucket [${bucket}] — appending to chain (length ${table[bucket].length})`);
+    await delay(300);
+  } else {
+    log('ok', `Bucket [${bucket}] is empty — inserting directly`);
+  }
+
+  // Push to data model
+  table[bucket].push(k);
+  totalKeys++;
+
+  // Update DOM chain
+  const chainRow = document.getElementById(`chain-${bucket}`);
+  const nullEl   = document.getElementById(`null-${bucket}`);
+  if (table[bucket].length === 1) {
+    nullEl.style.display = 'none';
+  } else {
+    chainRow.appendChild(makeArrow());
+  }
+  const newNode = makeNode(k, bucket, table[bucket].length - 1);
+  newNode.style.opacity = '0';
+  chainRow.appendChild(newNode);
+
+  // Fade in new node
+  await delay(50);
+  newNode.style.opacity = '1';
+  newNode.style.animation = 'nodeEnter 0.35s ease';
+
+  await delay(400);
+  await highlightBucket(bucket, 'found');
+  await delay(400);
+  removeBucketClass(bucket);
+
+  // Flash the new node green briefly
+  newNode.classList.add('found-node');
+  await delay(500);
+  newNode.classList.remove('found-node');
+
+  log('ok', `Key ${k} inserted at bucket [${bucket}], chain position ${table[bucket].length - 1}`);
+  updateStats();
+  busy = false;
+  disableButtons(false);
+}
+
+// ── Search ─────────────────────────────────────────────────────
+/**
+ * searchKey(key) — highlights bucket, traverses chain with glow
+ */
+async function searchKey(key) {
+  if (busy) return;
+  const k = parseInt(key);
+  if (isNaN(k)) { showToast('Enter a valid integer key'); return; }
+
+  busy = true;
+  disableButtons(true);
+  showPseudo('search');
+
+  const bucket = hashFunction(k);
+  log('info', `Searching for ${k} → hash → bucket [${bucket}]`);
+  await delay(300);
+
+  await highlightBucket(bucket, 'highlight');
+  await delay(400);
+
+  const chain = table[bucket];
+  if (chain.length === 0) {
+    log('err', `Bucket [${bucket}] is empty — key ${k} not found`);
+    await highlightBucket(bucket, null);
+    removeBucketClass(bucket);
+    showToast(`${k} not found`);
+    busy = false;
+    disableButtons(false);
+    return;
+  }
+
+  log('info', `Traversing chain at bucket [${bucket}] (${chain.length} node${chain.length>1?'s':''})`);
+
+  let found = false;
+  for (let j = 0; j < chain.length; j++) {
+    const nodeEl = document.getElementById(`node-${bucket}-${j}`);
+    if (!nodeEl) continue;
+
+    nodeEl.classList.add('active');
+    log('info', `  Checking node[${j}] = ${chain[j]}`);
+    await delay(500);
+
+    if (chain[j] === k) {
+      nodeEl.classList.remove('active');
+      nodeEl.classList.add('found-node');
+      await highlightBucket(bucket, 'found');
+      log('ok', `✓ Key ${k} found at bucket [${bucket}], position ${j}`);
+      showToast(`Found ${k} at [${bucket}][${j}]`);
+      found = true;
+      await delay(800);
+      nodeEl.classList.remove('found-node');
+      break;
+    } else {
+      nodeEl.classList.remove('active');
+    }
+  }
+
+  if (!found) {
+    log('err', `✗ Key ${k} not found — end of chain reached`);
+    showToast(`${k} not found`);
+    const chainRow = document.getElementById(`chain-${bucket}`);
+    chainRow.querySelectorAll('.node').forEach(n => {
+      n.classList.add('error-node');
+    });
+    await delay(700);
+    chainRow.querySelectorAll('.node').forEach(n => n.classList.remove('error-node'));
+  }
+
+  removeBucketClass(bucket);
+  busy = false;
+  disableButtons(false);
+}
+
+// ── Delete ─────────────────────────────────────────────────────
+/**
+ * deleteKey(key) — traverses chain, fades out node, reconnects arrows
+ */
+async function deleteKey(key) {
+  if (busy) return;
+  const k = parseInt(key);
+  if (isNaN(k)) { showToast('Enter a valid integer key'); return; }
+
+  busy = true;
+  disableButtons(true);
+  showPseudo('delete');
+
+  const bucket = hashFunction(k);
+  log('info', `Delete ${k} → hash → bucket [${bucket}]`);
+  await delay(300);
+
+  await highlightBucket(bucket, 'highlight');
+  await delay(400);
+
+  const chain = table[bucket];
+  const idx = chain.indexOf(k);
+
+  if (idx === -1) {
+    log('err', `Key ${k} not found in bucket [${bucket}]`);
+    showToast(`${k} not in table`);
+    removeBucketClass(bucket);
+    busy = false;
+    disableButtons(false);
+    return;
+  }
+
+  // Traverse to the node
+  for (let j = 0; j <= idx; j++) {
+    const nodeEl = document.getElementById(`node-${bucket}-${j}`);
+    if (!nodeEl) continue;
+    nodeEl.classList.add('active');
+    await delay(350);
+    if (j < idx) nodeEl.classList.remove('active');
+  }
+
+  const targetEl = document.getElementById(`node-${bucket}-${idx}`);
+  if (targetEl) {
+    targetEl.classList.remove('active');
+    targetEl.classList.add('deleting');
+    log('warn', `Deleting node ${k} at position ${idx}, reconnecting chain...`);
+    await delay(500);
+  }
+
+  // Update model
+  table[bucket].splice(idx, 1);
+  totalKeys--;
+  if (idx > 0) totalCollisions = Math.max(0, totalCollisions - 1);
+
+  // Re-render the affected chain
+  rerenderChain(bucket);
+
+  await highlightBucket(bucket, 'found');
+  log('ok', `Key ${k} deleted. Chain at [${bucket}] now has ${table[bucket].length} node(s)`);
+  await delay(500);
+  removeBucketClass(bucket);
+
+  updateStats();
+  showToast(`${k} deleted`);
+  busy = false;
+  disableButtons(false);
+}
+
+// Re-render a single chain after deletion
+function rerenderChain(bucket) {
+  const chainRow = document.getElementById(`chain-${bucket}`);
+  const nullEl   = document.getElementById(`null-${bucket}`);
+  chainRow.innerHTML = '';
+  table[bucket].forEach((key, j) => {
+    if (j > 0) chainRow.appendChild(makeArrow());
+    chainRow.appendChild(makeNode(key, bucket, j));
+  });
+  nullEl.style.display = table[bucket].length === 0 ? '' : 'none';
+}
+
+// ── Flying Node Animation ───────────────────────────────────────
+async function flyNode(key, bucket) {
+  const inputEl  = document.getElementById('key-input');
+  const bucketEl = document.getElementById(`bucket-${bucket}`);
+  const flyEl    = document.getElementById('flying-node');
+
+  const ir  = inputEl.getBoundingClientRect();
+  const br  = bucketEl.getBoundingClientRect();
+
+  flyEl.textContent = key;
+  flyEl.style.display = 'flex';
+  flyEl.style.transition = 'none';
+  flyEl.style.opacity = '1';
+  flyEl.style.left = (ir.left + ir.width/2 - 28) + 'px';
+  flyEl.style.top  = (ir.top  + ir.height/2 - 19) + 'px';
+
+  await delay(50);
+
+  flyEl.style.transition = `top ${0.5 * parseFloat(speedSel.value)}s cubic-bezier(.4,0,.2,1), left ${0.5 * parseFloat(speedSel.value)}s cubic-bezier(.4,0,.2,1), opacity 0.3s`;
+  flyEl.style.left = (br.left + br.width/2  - 28) + 'px';
+  flyEl.style.top  = (br.top  + br.height/2 - 19) + 'px';
+
+  await delay(550);
+  flyEl.style.opacity = '0';
+  await delay(300);
+  flyEl.style.display = 'none';
+}
+
+// ── Bucket highlight helpers ────────────────────────────────────
+function highlightBucket(i, cls) {
+  const b = document.getElementById(`bucket-${i}`);
+  if (!b) return Promise.resolve();
+  b.classList.remove('highlight', 'found');
+  if (cls) b.classList.add(cls);
+  return Promise.resolve();
+}
+function removeBucketClass(i) {
+  const b = document.getElementById(`bucket-${i}`);
+  if (b) b.classList.remove('highlight', 'found');
+}
+
+// ── Stats ───────────────────────────────────────────────────────
+function updateStats() {
+  document.getElementById('stat-keys').textContent    = totalKeys;
+  document.getElementById('stat-buckets').textContent = TABLE_SIZE;
+  document.getElementById('stat-col').textContent     = totalCollisions;
+  const maxChain = Math.max(0, ...table.map(c => c.length));
+  document.getElementById('stat-chain').textContent   = maxChain;
+
+  const lf = totalKeys / TABLE_SIZE;
+  document.getElementById('lf-value').textContent = lf.toFixed(2) + ` (${totalKeys}/${TABLE_SIZE})`;
+  const pct = Math.min(lf * 100, 100);
+  const bar = document.getElementById('lf-bar');
+  bar.style.width = pct + '%';
+  bar.style.background = lf < 0.5
+    ? 'linear-gradient(90deg, #3b82f6, #818cf8)'
+    : lf < 0.9
+    ? 'linear-gradient(90deg, #f59e0b, #ef4444)'
+    : 'linear-gradient(90deg, #ef4444, #dc2626)';
+}
+
+// ── Log ─────────────────────────────────────────────────────────
+function log(type, msg) {
+  const logEl = document.getElementById('log');
+  const e = document.createElement('div');
+  e.className = `log-entry ${type}`;
+  const now = new Date();
+  const ts = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+  e.textContent = `[${ts}] ${msg}`;
+  logEl.appendChild(e);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function clearLog() {
+  document.getElementById('log').innerHTML = '';
+}
+
+// ── Pseudocode panel ────────────────────────────────────────────
+const pseudocodes = {
+  insert: `function INSERT(key):
+  index = hashFunction(key)   ← compute bucket
+  if table[index] is empty:
+    table[index] = new Node(key)
+  else:
+    node = table[index]
+    while node.next ≠ NULL:
+      node = node.next          ← walk chain
+    node.next = new Node(key)  ← append`,
+
+  search: `function SEARCH(key):
+  index = hashFunction(key)   ← compute bucket
+  node = table[index]
+  while node ≠ NULL:
+    if node.key == key:
+      return FOUND              ← match
+    node = node.next            ← advance
+  return NOT FOUND`,
+
+  delete: `function DELETE(key):
+  index = hashFunction(key)   ← compute bucket
+  node = table[index]
+  prev = NULL
+  while node ≠ NULL:
+    if node.key == key:
+      if prev == NULL:          ← head node
+        table[index] = node.next
+      else:
+        prev.next = node.next   ← bypass
+      return SUCCESS
+    prev = node
+    node = node.next
+  return NOT FOUND`
+};
+function showPseudo(op) {
+  document.getElementById('pseudocode').textContent = pseudocodes[op] || '—';
+}
+
+// ── Toast ────────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ── Disable / enable buttons ─────────────────────────────────────
+function disableButtons(state) {
+  ['btn-insert','btn-search','btn-delete','btn-resize','btn-reset'].forEach(id => {
+    document.getElementById(id).disabled = state;
+  });
+}
+
+// ── Event Listeners ──────────────────────────────────────────────
+document.getElementById('btn-insert').addEventListener('click', () => {
+  insertKey(document.getElementById('key-input').value.trim());
+});
+document.getElementById('btn-search').addEventListener('click', () => {
+  searchKey(document.getElementById('key-input').value.trim());
+});
+document.getElementById('btn-delete').addEventListener('click', () => {
+  deleteKey(document.getElementById('key-input').value.trim());
+});
+document.getElementById('btn-resize').addEventListener('click', () => {
+  const v = parseInt(document.getElementById('size-input').value);
+  if (v >= 3 && v <= 20) {
+    initTable(v);
+    showToast(`Table resized to ${v}`);
+  } else {
+    showToast('Size must be 3–20');
+  }
+});
+document.getElementById('btn-reset').addEventListener('click', () => {
+  initTable(TABLE_SIZE);
+  showToast('Table cleared');
+});
+document.getElementById('key-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btn-insert').click();
+});
+document.getElementById('hash-select').addEventListener('change', () => {
+  log('info', `Hash function changed to: ${document.getElementById('hash-select').value}`);
+});
+
+// ── Bootstrap ───────────────────────────────────────────────────
+initTable(7);
+
+// Pre-load a few demo keys so the table isn't empty on first view
+(async () => {
+  const demos = [10, 21, 35, 14, 28];
+  for (const k of demos) {
+    document.getElementById('key-input').value = k;
+    await insertKey(k);
+    await new Promise(r => setTimeout(r, 120));
+  }
+  document.getElementById('key-input').value = '';
+  clearLog();
+  log('info', 'Demo data loaded — try inserting, searching or deleting a key!');
+})();
+</script>
+</body>
+</html>
